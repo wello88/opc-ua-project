@@ -1,39 +1,38 @@
 import pkg from "node-opcua";
 import EventEmitter from "events";
-import OpcuaData from "../models/Node.Data.js";
-import { io } from "../server.js";
 import NodeData from "../models/Node.Data.js";
+import fs from "fs";
+import PlcModel from "../models/Plc.js"; // Import the PlcModel
+
 const { OPCUAClient, AttributeIds, TimestampsToReturn, resolveNodeId } = pkg;
 
 class OPCUAService extends EventEmitter {
-  constructor(endpointUrl, nodeIds, io) {
+  constructor(name, endpointUrl, nodeIds, io) {
     super();
+    this.name = name;
     this.endpointUrl = endpointUrl;
     this.nodeIds = nodeIds;
     this.client = OPCUAClient.create({ endpointMustExist: false });
     this.session = null;
     this.subscription = null;
     this.io = io;
+    this.isConnected = false;
   }
 
   async connect() {
     try {
-      console.log(`Connecting to OPC UA Server: ${this.endpointUrl}`);
+      console.log(`🔗 Connecting to ${this.name} at ${this.endpointUrl}`);
       await this.client.connect(this.endpointUrl);
-      console.log("✅ Connected to OPC UA Server");
-
-      this.client.on("connection_lost", () => {
-        console.warn("⚠️ Connection lost. Reconnecting...");
-        this.reconnect();
-      });
-
-      this.client.on("backoff", (retry, delay) => {
-        console.log(`Retrying connection (#${retry}) in ${delay / 1000}s`);
-      });
-
+      this.isConnected = true;
+      console.log(`✅ Connected to ${this.name}`);
       await this.createSession();
+
+      // Update PLC status to "on" in the database
+      await PlcModel.updateOne({ plcId: this.name }, { status: "on" }, { upsert: true });
+      // Emit PLC status to frontend
+      this.io.emit("plc-status", { plcId: this.name, status: "on" });
     } catch (error) {
-      console.error("❌ Error connecting to OPC UA:", error.message);
+      console.error(`❌ Error connecting to ${this.name}:`, error.message);
       this.reconnect();
     }
   }
@@ -41,10 +40,10 @@ class OPCUAService extends EventEmitter {
   async createSession() {
     try {
       this.session = await this.client.createSession();
-      console.log("✅ Session created");
+      console.log(`✅ Session created for ${this.name}`);
       await this.createSubscription();
     } catch (error) {
-      console.error("❌ Error creating session:", error.message);
+      console.error(`❌ Error creating session for ${this.name}:`, error.message);
       this.reconnect();
     }
   }
@@ -60,7 +59,7 @@ class OPCUAService extends EventEmitter {
         priority: 10,
       });
 
-      console.log("✅ Subscription created");
+      console.log(`✅ Subscription created for ${this.name}`);
 
       for (const nodeId of this.nodeIds) {
         const itemToMonitor = {
@@ -74,49 +73,178 @@ class OPCUAService extends EventEmitter {
           queueSize: 10,
         };
 
-        const monitoredItem = await this.subscription.monitor(itemToMonitor, parameters, TimestampsToReturn.Both);
+        const monitoredItem = await this.subscription.monitor(
+          itemToMonitor,
+          parameters,
+          TimestampsToReturn.Both
+        );
 
         monitoredItem.on("changed", async (dataValue) => {
           const value = dataValue.value.value;
           const timestamp = new Date();
 
-          console.log(`📡 ${nodeId}: ${value}`);
+          console.log(`📡 ${this.name} | ${nodeId}: ${value}`);
 
-          // ✅ Save to MongoDB
-          await OpcuaData.create({ nodeId, value, timestamp });
+          // ✅ Save to DB
+          await NodeData.create({ nodeId, device: this.name, value, timestamp });
 
-          // ✅ Emit via Socket.IO
-          this.io.emit("new-node-data", { nodeId, value, timestamp });
+          // ✅ Emit to frontend via Socket.IO
+          if (this.io) {
+            this.io.emit("opcua:data", {
+              device: this.name,
+              nodeId,
+              value,
+              timestamp,
+            });
+          }
+
+          // Update PLC model with the new value and timestamp
+          await PlcModel.updateOne(
+            { plcId: this.name, "nodes.nodeId": nodeId },
+            { $set: { "nodes.$.value": value, "nodes.$.timestamp": timestamp } }
+          );
+          this.io.emit("plc-node-update", { plcId: this.name, nodeId, value, timestamp });
         });
       }
     } catch (error) {
-      console.error("❌ Error creating subscription:", error.message);
+      console.error(`❌ Error creating subscription for ${this.name}:`, error.message);
       this.reconnect();
     }
   }
 
   async reconnect() {
-    console.log("🔄 Reconnecting in 5 seconds...");
+    console.log(`🔄 Reconnecting ${this.name} in 5 seconds...`);
+    this.isConnected = false;
+    
+    // Update PLC status to "off" in the database during reconnection
+    try {
+      await PlcModel.updateOne({ plcId: this.name }, { status: "off" });
+      this.io.emit("plc-status", { plcId: this.name, status: "off" });
+    } catch (error) {
+      console.error(`❌ Error updating PLC status during reconnect:`, error.message);
+    }
+    
     setTimeout(() => this.connect(), 5000);
   }
+
+  async disconnect() {
+    try {
+      if (this.session) {
+        await this.session.close();
+        console.log(`✅ Session closed for ${this.name}`);
+      }
+      await this.client.disconnect();
+      console.log(`🛑 Disconnected ${this.name}`);
+
+      // Update PLC status to "off" in the database
+      await PlcModel.updateOne({ plcId: this.name }, { status: "off" });
+      // Emit PLC status to frontend
+      this.io.emit("plc-status", { plcId: this.name, status: "off" });
+    } catch (error) {
+      console.error(`❌ Error disconnecting ${this.name}:`, error.message);
+    }
+  }
 }
-export const saveAndEmitNodeData = async (nodeId, device, value) => {
-  const doc = new NodeData({ nodeId, device, value, timestamp: new Date() });
-  await doc.save();
-  io.emit("node-update", doc); // ✅ Emit update to all clients
-};
-let opcServiceInstance;
 
-export const startOPCService = (io) => {
-  const endpointUrl = process.env.OPCUA_ENDPOINT || "opc.tcp://localhost:4840";
-  const nodeIds = process.env.NODE_IDS ? process.env.NODE_IDS.split(",") : ["ns=2;s=Demo.Dynamic.Scalar.Float"];
-  opcServiceInstance = new OPCUAService(endpointUrl, nodeIds, io);
-  return opcServiceInstance.connect();
-};
+let opcInstances = [];
 
-export const stopOPCService = async () => {
-  if (opcServiceInstance && opcServiceInstance.client) {
-    await opcServiceInstance.client.disconnect();
-    console.log("OPC UA service stopped");
+/**
+ * ✅ Initialize PLC in database
+ */
+const initializePLCInDB = async (plcConfig) => {
+  try {
+    const plcId = plcConfig.name || plcConfig.id;
+    const nodes = plcConfig.nodes.map(node => ({
+      nodeId: node.id || node.nodeId || node,
+      name: node.name || "Unknown",
+      value: null,
+      timestamp: null
+    }));
+
+    await PlcModel.findOneAndUpdate(
+      { plcId },
+      {
+        plcId,
+        name: plcConfig.name || plcConfig.id,
+        endpoint: plcConfig.endpoint,
+        status: "off", // Will be updated to "on" when connected
+        nodes
+      },
+      { upsert: true, new: true }
+    );
+    
+    console.log(`✅ Initialized PLC ${plcId} in database`);
+  } catch (error) {
+    console.error(`❌ Error initializing PLC ${plcConfig.name || plcConfig.id} in database:`, error.message);
   }
 };
+
+/**
+ * ✅ Start OPC UA service for all PLCs in plcConfig.json
+ */
+export const startAllPLCServices = async (io) => {
+  try {
+    const configPath = "./plcConfig.json";
+
+    if (!fs.existsSync(configPath)) {
+      console.warn("⚠️ plcConfig.json not found! Creating default config...");
+      fs.writeFileSync(
+        configPath,
+        JSON.stringify(
+          [
+            {
+              name: "TestPLC",
+              endpoint: "opc.tcp://localhost:4840",
+              nodes: ["ns=2;s=Demo.Dynamic.Scalar.Int32"],
+            },
+          ],
+          null,
+          2
+        )
+      );
+    }
+
+    const configData = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    const plcConfig = configData.plcs || configData; // Handle both formats
+
+    if (!Array.isArray(plcConfig) || plcConfig.length === 0) {
+      throw new Error("PLC config is empty or invalid");
+    }
+
+    for (const plc of plcConfig) {
+      if (!plc.endpoint || !plc.nodes) {
+        console.warn(`⚠️ Skipping invalid PLC config: ${JSON.stringify(plc)}`);
+        continue;
+      }
+      // Extract nodeIds from nodes array
+      const nodeIds = plc.nodes.map(node => node.id || node.nodeId || node);
+      
+      // Initialize PLC in database
+      try {
+        await initializePLCInDB(plc);
+      } catch (error) {
+        console.error(`❌ Failed to initialize PLC ${plc.name || plc.id} in database:`, error.message);
+      }
+      
+      const service = new OPCUAService(plc.name || plc.id, plc.endpoint, nodeIds, io);
+      service.connect();
+      opcInstances.push(service);
+    }
+
+    console.log(`✅ Started OPC UA services for ${opcInstances.length} PLC(s)`);
+  } catch (error) {
+    console.error("❌ Error starting PLC services:", error.message);
+  }
+};
+
+/**
+ * ✅ Stop all OPC UA services
+ */
+export const stopAllPLCServices = async () => {
+  for (const service of opcInstances) {
+    await service.disconnect();
+  }
+  opcInstances = [];
+};
+
+export default OPCUAService;

@@ -2,11 +2,16 @@
   "name": "backend",
   "version": "1.0.0",
   "description": "",
-  "main": "config.js",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node test-api.js",
     "start": "node server.js",
-    "dev": "nodemon --watch backend --exec \"node backend/server.js\""
+    "dev": "nodemon server.js",
+    "dev:sim": "cross-env USE_SIMULATION=true nodemon server.js",
+    "dev:real": "cross-env USE_SIMULATION=false nodemon server.js",
+    "check": "node startup-check.js",
+    "client": "node client.server.js",
+    "test-api": "node test-api.js"
   },
   "keywords": [],
   "author": "",
@@ -16,6 +21,7 @@
     "axios": "^1.11.0",
     "body-parser": "^2.2.0",
     "cors": "^2.8.5",
+    "cross-env": "^7.0.3",
     "dotenv": "^17.2.1",
     "express": "^5.1.0",
     "mongoose": "^8.18.0",

@@ -5,7 +5,9 @@ import {
   getDataRange,
   addNodeData,
   deleteOldData,
-  getAllDataRealtime
+  getAllDataRealtime,
+  getLatestByDevice,
+  getAllDataByDevice
 } from "../controllers/node.Controller.js";
 
 const router = Router();
@@ -17,4 +19,10 @@ router.get("/:nodeId/history", getDataRange);
 router.post("/", addNodeData); 
 router.delete("/cleanup", deleteOldData); 
 router.get("/realtime", getAllDataRealtime);
+router.get("/LatestByDevice/:device", getLatestByDevice);
+router.get("/allDataByDevice/:device",getAllDataByDevice)
+
+
+
+
 export default router;

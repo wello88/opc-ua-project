@@ -1,0 +1,44 @@
+{
+  "plcs": [
+    {
+      "id": "plc1",
+      "name": "PLC 1",
+      "endpoint": "opc.tcp://localhost:49320",
+      "nodes": [
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.Double", "name": "temperature" },
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.Float", "name": "pressure" },
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.Int32", "name": "speed" }
+      ]
+    },
+    {
+      "id": "plc2",
+      "name": "PLC 2",
+      "endpoint": "opc.tcp://localhost:49321",
+      "nodes": [
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.UInt32", "name": "voltage" },
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.Boolean", "name": "current" },
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.String", "name": "power" }
+      ]
+    },
+    {
+      "id": "plc3",
+      "name": "PLC 3",
+      "endpoint": "opc.tcp://localhost:49322",
+      "nodes": [
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.Double", "name": "flow" },
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.Float", "name": "level" },
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.Int16", "name": "vibration" }
+      ]
+    },
+    {
+      "id": "plc 4",
+      "name": "PLC 4",
+      "endpoint": "opc.tcp://localhost:49323",
+      "nodes": [
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.Double", "name": "temperature" },
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.Float", "name": "pressure" },
+        { "id": "ns=2;s=Demo.Dynamic.Scalar.Int32", "name": "speed" }
+      ]
+    }
+  ]
+}

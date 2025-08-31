@@ -8,8 +8,28 @@ socket.on("connect", () => {
   console.log("✅ Connected to Socket.IO server with ID:", socket.id);
 });
 
-socket.on("opcua-data", (data) => {
+socket.on("opcua:data", (data) => {
   console.log("📡 OPC-UA Update:", data);
+});
+
+socket.on("plc-status", (data) => {
+  console.log("🔌 PLC Status Update:", data);
+});
+
+socket.on("plc-node-update", (data) => {
+  console.log("📊 PLC Node Update:", data);
+});
+
+socket.on("latest-data", (data) => {
+  console.log("📈 Latest Data:", data.length, "nodes");
+});
+
+socket.on("all-data", (data) => {
+  console.log("🗄️ All Historical Data:", data.length, "records");
+});
+
+socket.on("plc-list", (data) => {
+  console.log("🏭 PLC List:", data.length, "PLCs");
 });
 
 socket.on("disconnect", () => {
@@ -17,7 +37,8 @@ socket.on("disconnect", () => {
 });
 
 // ✅ API Base URL
-const BASE_URL = "http://localhost:3000/api/nodes"; 
+const BASE_URL = "http://localhost:3000/api/nodes";
+const PLC_BASE_URL = "http://localhost:3000/api/plcs"; 
 
 // ✅ Test API Endpoints once at start
 const testAPI = async () => {
@@ -33,9 +54,13 @@ const testAPI = async () => {
 
     // 3. Get range data for a node
     const rangeData = await axios.get(
-      `${BASE_URL}/${encodeURIComponent(nodeId)}/range?limit=5`
+      `${BASE_URL}/${encodeURIComponent(nodeId)}/history?limit=5`
     );
     console.log(`✅ Range data for ${nodeId}:`, rangeData.data);
+
+    // 4. Test PLC API
+    const allPLCs = await axios.get(PLC_BASE_URL);
+    console.log("✅ All PLCs:", allPLCs.data);
 
   } catch (err) {
     console.error("❌ API Test Error:", err.message);
@@ -63,3 +88,7 @@ setTimeout(() => {
   testAPI();
   startRandomInsert(); // Start continuous random insert
 }, 2000);
+
+// client.server.js
+socket.emit("plc-status", { plcId: "plc1", status: "on" });
+socket.emit("plc-node-update", { plcId: "plc1", nodeId: "ns=2;s=Demo.Dynamic.Scalar.Double", value: 42, timestamp: new Date() });

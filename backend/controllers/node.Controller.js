@@ -27,14 +27,33 @@ export const getLatestByNode = async (req, res) => {
   try {
     const { nodeId } = req.params;
     const latest = await NodeData.findOne({ nodeId }).sort({ timestamp: -1 }).lean();
-    this.io.emit("new-node-data", latest);
     if (!latest) return res.status(404).json({ message: "Node not found" });
+    
+    // Emit to all clients if io is available
+    if (req.io) {
+      req.io.emit("new-node-data", latest);
+    }
     res.status(200).json(latest);
   } catch (error) {
     console.error("Error fetching node:", error);
     res.status(500).json({ message: "Server Error" });
   }
 };
+
+
+//get latest by device name:
+ export const getLatestByDevice = async (req, res) => {
+  try {
+    const { device } = req.params;
+    const latest = await NodeData.findOne({ device }).sort({ timestamp: -1 }).lean();
+    if (!latest) return res.status(404).json({ message: "Device not found" });
+    res.status(200).json(latest);
+  } catch (error) {
+    console.error("Error fetching device:", error);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
 
 // ✅ Get historical data for nodeId with optional time range
 export const getDataRange = async (req, res) => {
@@ -82,6 +101,8 @@ export const addNodeData = async (req, res) => {
 };
 
 
+
+
 // ✅ Delete old data
 export const deleteOldData = async (req, res) => {
   try {
@@ -111,6 +132,24 @@ export const getAllDataRealtime = async (req, res) => {
     res.status(200).json(allData);
   } catch (error) {
     console.error("Error fetching all data realtime:", error);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+
+//get all data for a specific device
+
+export const getAllDataByDevice = async (req, res) => {
+  try {
+    const { device } = req.params;
+    const data = await NodeData.find({ device }).sort({ timestamp: -1 }).lean();
+    if (!data || data.length === 0) {
+      return res.status(404).json({ message: "No data found for this device" });
+    } else {
+      res.status(200).json(data);
+    }
+  } catch (error) {
+    console.error("Error fetching data by device:", error);
     res.status(500).json({ message: "Server Error" });
   }
 };
